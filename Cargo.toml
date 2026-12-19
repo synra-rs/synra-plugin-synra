@@ -1,0 +1,36 @@
+[package]
+name = "synra-plugin-synra"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.88"
+license = "MIT"
+authors = [ "imba97 <mail@imba97.cn>" ]
+repository = "https://github.com/synra-rs/synra-plugin-synra"
+description = "Exchange text and files between a phone and a computer"
+publish = false
+
+[lib]
+crate-type = [
+  "cdylib",
+  "rlib"
+]
+
+[dependencies]
+synra-plugin-sdk = { git = "https://github.com/synra-rs/synra-core.git", rev = "2648add90345bdb263a8560f310f934f521b3501" }
+serde_json = "1"
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[lints.clippy]
+all = { level = "deny", priority = -1 }
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"

@@ -1,0 +1,199 @@
+{
+  "$schema": "https://synra-app.dev/schema/manifest/v1.json",
+  "id": "@synra-plugin/synra",
+  "version": "0.1.0",
+  "title": "Synra",
+  "description": "在手机和电脑间复制文字、粘贴和传输文件。",
+  "locales": {
+    "en": {
+      "title": "Synra",
+      "description": "Copy, paste and transfer files between your phone and computer."
+    }
+  },
+  "publisher": {
+    "id": "synra-official",
+    "name": "Synra"
+  },
+  "sdk": {
+    "min": "0.2.0"
+  },
+  "wit": "synra:plugin@1.0.0",
+  "runtime": {
+    "headless": {
+      "artifact": "plugin.wasm",
+      "stateful": true
+    },
+    "view": {
+      "protocol": 1,
+      "entry": "synra",
+      "components": { "desktop": [], "mobile": ["selectFile"] },
+      "bindings": [
+        "select",
+        "prev",
+        "next",
+        "change",
+        "copy",
+        "send",
+        "pull",
+        "pickFile",
+        "cancelFile"
+      ]
+    }
+  },
+  "capabilities": [
+    {
+      "cap": "device:list",
+      "reason": "选择配对的电脑。",
+      "optional": false
+    },
+    {
+      "cap": "device:send:*",
+      "reason": "仅向目标设备发送文字和操作结果。",
+      "optional": false
+    },
+    {
+      "cap": "event:subscribe:_plugin.@synra-plugin/synra.*",
+      "reason": "接收对端的请求和结果。",
+      "optional": false
+    },
+    {
+      "cap": "event:subscribe:_synra.device.changed",
+      "reason": "电脑离线后停止等待。",
+      "optional": true
+    },
+    {
+      "cap": "platform:read-clipboard",
+      "reason": "点击发送时读取手机剪切板中的文字。",
+      "optional": true
+    },
+    {
+      "cap": "platform:write-clipboard",
+      "reason": "将收到的文字写入本机剪切板。",
+      "optional": true
+    },
+    {
+      "cap": "platform:simulate-keys",
+      "reason": "无法直接读取网页选区时按 Ctrl+C。",
+      "optional": true
+    },
+    {
+      "cap": "platform:read-selection",
+      "reason": "获取电脑前台选中的文字。",
+      "optional": true
+    },
+    {
+      "cap": "platform:share-selection",
+      "reason": "手机请求复制时直接回传选中文字。",
+      "optional": true
+    },
+    {
+      "cap": "platform:paste-clipboard",
+      "reason": "将手机发来的文字粘贴到前台输入框。",
+      "optional": true
+    },
+    {
+      "cap": "file:transfer:selection",
+      "reason": "手机请求时发送资源管理器中选中的一个文件。",
+      "optional": true
+    },
+    {
+      "cap": "file:transfer:send",
+      "reason": "向配对的设备发送所选文件。",
+      "optional": true
+    },
+    {
+      "cap": "file:transfer:read",
+      "reason": "显示文件发送进度和结果。",
+      "optional": true
+    }
+  ],
+  "actions": [],
+  "events": [
+    {
+      "name": "_plugin.@synra-plugin/synra.copy",
+      "payload": {
+        "type": "object",
+        "properties": {
+          "requestId": {
+            "type": "string",
+            "maxLength": 36
+          }
+        },
+        "required": [
+          "requestId"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "_plugin.@synra-plugin/synra.send",
+      "payload": {
+        "type": "object",
+        "properties": {
+          "requestId": {
+            "type": "string",
+            "maxLength": 36
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 1024
+          }
+        },
+        "required": [
+          "requestId",
+          "text"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "_plugin.@synra-plugin/synra.reply",
+      "payload": {
+        "type": "object",
+        "properties": {
+          "requestId": {
+            "type": "string",
+            "maxLength": 36
+          },
+          "status": {
+            "type": "string",
+            "maxLength": 16
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 1024
+          }
+        },
+        "required": [
+          "requestId",
+          "status"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "_plugin.@synra-plugin/synra.pull",
+      "payload": {
+        "type": "object",
+        "properties": {
+          "requestId": {
+            "type": "string",
+            "maxLength": 36
+          }
+        },
+        "required": [
+          "requestId"
+        ],
+        "additionalProperties": false
+      }
+    }
+  ],
+  "handles": [
+    {
+      "event": "_synra.device.changed"
+    },
+    {
+      "event": "_plugin.@synra-plugin/synra.*"
+    }
+  ]
+}
