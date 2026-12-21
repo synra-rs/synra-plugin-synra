@@ -1,7 +1,7 @@
 use crate::exchange::{Exchange, Kind, SELECTION, Status, WRITE};
 use synra_plugin_sdk::{
     DeviceTarget,
-    devices::DesktopPicker,
+    devices::{DesktopPicker, RosterError},
     host,
     views::{Interaction, ViewEffect, ViewError, ViewInput, ViewNode as Node, ViewTree},
 };
@@ -15,7 +15,7 @@ pub struct Page {
     revision: u64,
     devices: DesktopPicker,
     choose: bool,
-    files: crate::files::Files,
+    pub(crate) files: crate::files::Files,
 }
 
 fn label(peer: &DeviceTarget) -> String {
@@ -44,10 +44,13 @@ impl Page {
         if self.en { en } else { zh }
     }
 
-    pub fn update(&mut self, peers: Vec<DeviceTarget>) {
-        if self.devices.update(peers) {
+    pub fn update(&mut self, peers: Result<Vec<DeviceTarget>, RosterError>) {
+        let refresh = self.devices.refresh(peers);
+        if refresh.retired() {
             self.exchange = Exchange::default();
-            self.exchange.status = Some(Status::Offline);
+            if self.devices.error().is_none() {
+                self.exchange.status = Some(Status::Offline);
+            }
             self.choose = true;
         }
         if !self.choose
@@ -61,12 +64,7 @@ impl Page {
 
     pub fn tree(&mut self) -> ViewTree {
         let mut nodes = if self.mobile {
-            let devices = host::device_list();
-            let denied = devices.is_err();
-            self.update(devices.unwrap_or_default());
-            if denied {
-                self.exchange.status = Some(Status::Unavailable);
-            }
+            self.update(host::device_list().map_err(Into::into));
             self.exchange.expire(host::env_monotonic_ms());
             self.controls()
         } else {
@@ -143,6 +141,25 @@ impl Page {
                 !busy,
             ));
             self.files.controls(&mut nodes, &peer.id, self.en, busy);
+        } else if let Some(error) = self.devices.error() {
+            nodes.push(Node::text(
+                2,
+                match error {
+                    RosterError::Unavailable => self.t(
+                        "暂时无法读取设备，请刷新",
+                        "Devices unavailable. Refresh to retry.",
+                    ),
+                    RosterError::Denied => self.t("请检查设备权限", "Check device permissions"),
+                },
+            ));
+            if error == RosterError::Unavailable {
+                nodes.push(Node::button(
+                    29,
+                    self.t("刷新设备", "Refresh devices"),
+                    "retryDevices",
+                    true,
+                ));
+            }
         } else if self.devices.is_empty() {
             nodes.push(Node::text(
                 2,
@@ -178,6 +195,14 @@ impl Page {
         if event.id != self.id || event.request <= self.revision {
             return Err(ViewError::Stale);
         }
+        if self.mobile
+            && self.devices.error() == Some(RosterError::Unavailable)
+            && (event.node, event.binding.as_str()) == (29, "retryDevices")
+            && matches!(event.input, ViewInput::Press)
+        {
+            self.revision = event.request;
+            return Ok(ViewEffect::Refresh);
+        }
         if !self.mobile || self.exchange.pending.is_some() {
             return Err(ViewError::Rejected);
         }
@@ -206,6 +231,8 @@ impl Page {
             (20, "copy", Some(peer)) => self.exchange.start(&peer.id, Kind::Copy),
             (22, "pull", Some(peer)) => self.exchange.start(&peer.id, Kind::Pull),
             (25, "cancelFile", Some(peer)) => self.files.cancel(&peer.id)?,
+            (27, "refreshFile", Some(_)) => {}
+            (28, "forgetFile", Some(_)) => self.files.forget()?,
             (21, "send", Some(peer)) => self.exchange.start(&peer.id, Kind::Send),
             _ => return Err(ViewError::Rejected),
         }
@@ -248,7 +275,14 @@ impl Page {
                 "No reply. Check that Synra is enabled on your computer.",
             ),
             Status::Review => self.t("请在电脑上确认分享", "Approve sharing on your computer"),
-            Status::Unavailable => self.t("请检查设备权限", "Check device permissions"),
+            Status::PasteSent => self.t(
+                "已写入剪贴板并发送粘贴快捷键",
+                "Copied and sent paste shortcut",
+            ),
+            Status::ClipboardOnly => self.t(
+                "已写入剪贴板，未确认粘贴，请检查电脑",
+                "Copied. Check the computer before pasting manually.",
+            ),
         }
     }
 }

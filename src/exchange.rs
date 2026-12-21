@@ -49,6 +49,8 @@ pub enum Status {
     FileQueued,
     NoFile,
     Sent,
+    PasteSent,
+    ClipboardOnly,
     Copied,
     Empty,
     TooLong,
@@ -58,15 +60,9 @@ pub enum Status {
     Offline,
     Timeout,
     Review,
-    Unavailable,
 }
 
-pub struct Request {
-    pub peer: String,
-    pub id: String,
-    pub kind: Kind,
-    pub until: u64,
-}
+pub type Request = synra_plugin_sdk::requests::Request<Kind>;
 
 #[derive(Default)]
 pub struct Exchange {
@@ -119,12 +115,13 @@ impl Exchange {
             host::device_send(peer, event, &body.to_string()),
             Outcome::Ok(_)
         ) {
-            self.pending = Some(Request {
-                peer: peer.to_owned(),
+            self.pending = Some(Request::new(
+                peer,
                 id,
                 kind,
-                until: host::env_monotonic_ms() + 6_000,
-            });
+                host::env_monotonic_ms(),
+                6_000,
+            ));
             self.status = Some(Status::Waiting);
         } else {
             self.status = Some(Status::Failed);
@@ -141,7 +138,10 @@ impl Exchange {
         let Some(request) = &mut self.pending else {
             return false;
         };
-        if request.peer != peer || body["requestId"] != request.id || now >= request.until {
+        if !body["requestId"]
+            .as_str()
+            .is_some_and(|id| request.accepts(peer, id, now))
+        {
             return false;
         }
         let text = body.get("text");
@@ -155,7 +155,7 @@ impl Exchange {
             }
             (Kind::Copy, Some("review"), None) => {
                 if self.status != Some(Status::Review) {
-                    request.until += 34_000;
+                    request.until = request.until.saturating_add(34_000);
                 }
                 self.status = Some(Status::Review);
                 return true;
@@ -163,6 +163,8 @@ impl Exchange {
             (Kind::Pull, Some("queued"), None) => Status::FileQueued,
             (Kind::Pull, Some("missing"), None) => Status::NoFile,
             (Kind::Send, Some("written"), None) => Status::Sent,
+            (Kind::Send, Some("pasteSent"), None) => Status::PasteSent,
+            (Kind::Send, Some("clipboardOnly"), None) => Status::ClipboardOnly,
             (Kind::Copy, Some("missing"), None) => Status::NoSelection,
             (_, Some("denied"), None) => Status::Denied,
             (_, Some("failed"), None) => Status::Failed,

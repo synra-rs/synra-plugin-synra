@@ -14,6 +14,29 @@ fn waiting(kind: Kind) -> Exchange {
 }
 
 #[test]
+fn paste_outcomes_distinguish_the_shortcut_from_writing() {
+    for (wire, status) in [
+        ("written", Status::Sent),
+        ("pasteSent", Status::PasteSent),
+        ("clipboardOnly", Status::ClipboardOnly),
+    ] {
+        let mut x = waiting(Kind::Send);
+        let mut wrote = false;
+        assert!(x.receive(
+            "computer",
+            &json!({"requestId":"request","status":wire}),
+            1,
+            |_| {
+                wrote = true;
+                false
+            }
+        ));
+        assert!(!wrote);
+        assert_eq!(x.status, Some(status));
+    }
+}
+
+#[test]
 fn only_matching_reply_writes_once() {
     let mut x = waiting(Kind::Copy);
     let body = json!({"requestId":"request","status":"copied","text":" 文字\nline 2 "});
@@ -86,16 +109,21 @@ fn one_computer_needs_no_picker_but_never_switches_automatically() {
         online: true,
     };
     let mut page = Page::new(7, true, true);
-    page.update(vec![desktop("home"), desktop("work")]);
+    page.update(Ok(vec![desktop("home"), desktop("work")]));
     assert!(!page.controls().iter().any(|n| n.id == 20));
     let mut page = Page::new(8, true, true);
-    page.update(vec![desktop("home")]);
+    page.update(Ok(vec![desktop("home")]));
     assert_eq!(
         page.controls().iter().map(|n| n.id).collect::<Vec<_>>(),
         [2, 20, 21, 22, 23]
     );
     page.exchange = waiting(Kind::Copy);
-    page.update(vec![desktop("work")]);
+    page.update(Err(synra_plugin_sdk::devices::RosterError::Unavailable));
+    assert!(page.exchange.pending.is_some());
+    assert!(page.controls().iter().any(|n| n.id == 29));
+    page.update(Ok(vec![desktop("home")]));
+    assert!(page.exchange.pending.is_some());
+    page.update(Ok(vec![desktop("work")]));
     assert!(page.exchange.pending.is_none());
     assert!(!page.controls().iter().any(|n| n.id == 20));
 }

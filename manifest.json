@@ -28,7 +28,7 @@
       "entry": "synra",
       "components": { "desktop": [], "mobile": ["selectFile"] },
       "bindings": [
-        "select",
+        "select", "retryDevices",
         "prev",
         "next",
         "change",
@@ -36,10 +36,13 @@
         "send",
         "pull",
         "pickFile",
-        "cancelFile"
+        "cancelFile",
+        "refreshFile",
+        "forgetFile"
       ]
     }
   },
+  "shareHandlers": [{ "kinds": ["file"] }],
   "capabilities": [
     {
       "cap": "device:list",

@@ -2,7 +2,11 @@
 use crate::exchange::*;
 use serde_json::{Value, json};
 use std::collections::VecDeque;
-use synra_plugin_sdk::{Outcome, host};
+use synra_plugin_sdk::{
+    Outcome, host,
+    requests::{Admission, ReplayWindow},
+    transfers,
+};
 
 struct Ticket {
     request: Request,
@@ -12,7 +16,7 @@ struct Ticket {
 #[derive(Default)]
 pub struct Receiver {
     queue: VecDeque<Ticket>,
-    seen: VecDeque<(String, String)>,
+    seen: ReplayWindow<(), 64>,
 }
 
 fn reply(peer: &str, id: &str, status: &str, text: Option<&str>) -> Outcome {
@@ -35,23 +39,24 @@ impl Receiver {
             _ => return None,
         };
         self.queue.retain(|t| t.request.until > now);
-        if self.seen.iter().any(|(p, i)| p == peer && i == id) {
-            return None;
+        match self.seen.admit(peer, id, now, 60_000, || Some(()))? {
+            Admission::Repeat(_) => return None,
+            Admission::Full => return Some(reply(peer, id, "failed", None)),
+            Admission::New(_) => {}
         }
         if self.queue.len() >= 16 {
             return Some(reply(peer, id, "failed", None));
         }
-        if self.seen.len() >= 64 {
-            self.seen.pop_front();
-        }
-        self.seen.push_back((peer.into(), id.into()));
         if !host::env_can(kind.capability())
             || (kind == Kind::Pull && !host::env_can("file:transfer:send"))
         {
             return Some(reply(peer, id, "denied", None));
         }
         let result = match kind {
-            Kind::Pull => host::transfer_send("foreground"),
+            Kind::Pull => match transfers::selection() {
+                Ok(ticket) => Outcome::Ok(ticket.into_string()),
+                Err(error) => Outcome::Err(error),
+            },
             Kind::Copy => host::platform_read_selection(),
             Kind::Send => host::platform_write_clipboard(body["text"].as_str()?),
         };
@@ -78,12 +83,7 @@ impl Receiver {
             ));
         };
         self.queue.push_back(Ticket {
-            request: Request {
-                peer: peer.into(),
-                id: id.into(),
-                kind,
-                until: now + 40_000,
-            },
+            request: Request::new(peer, id.into(), kind, now, 40_000),
             local,
         });
         if kind == Kind::Copy && !host::env_can("platform:share-selection") {
@@ -113,6 +113,8 @@ impl Receiver {
             ),
             (Kind::Pull, "completed") => ("queued", None),
             (Kind::Pull, "failed") => ("missing", None),
+            (Kind::Send, "pasteSent") => ("pasteSent", None),
+            (Kind::Send, "clipboardOnly") => ("clipboardOnly", None),
             (Kind::Send, "completed") => ("written", None),
             (_, "declined") => ("denied", None),
             (Kind::Copy, "failed") => ("missing", None),

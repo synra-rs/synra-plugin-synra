@@ -11,6 +11,7 @@ pub struct Plugin;
 #[derive(Default)]
 struct Runtime {
     page: Option<Page>,
+    transfers: crate::files::Files,
     receiver: Receiver,
 }
 
@@ -112,6 +113,7 @@ impl views::Guest for Plugin {
                 host::env_host_kind() == "mobile",
                 ctx.language.starts_with("en"),
             );
+            page.files = std::mem::take(&mut s.transfers);
             let tree = page.tree();
             s.page = Some(page);
             Ok(tree)
@@ -131,8 +133,8 @@ impl views::Guest for Plugin {
     }
     fn close(id: u64) {
         STATE.with_borrow_mut(|s| {
-            if s.page.as_ref().is_some_and(|p| p.id == id) {
-                s.page = None;
+            if let Some(page) = s.page.take_if(|p| p.id == id) {
+                s.transfers = page.files;
             }
         });
     }
