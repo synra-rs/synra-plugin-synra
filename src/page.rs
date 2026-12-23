@@ -246,8 +246,12 @@ impl Page {
         match status {
             Status::FileQueued => self.t("请在文件收件箱接收", "Accept the file in your inbox"),
             Status::NoFile => self.t(
-                "请在资源管理器中选中一个普通文件",
-                "Select one file in File Explorer",
+                "请在资源管理器中选中一个本地文件，并保持窗口在前台",
+                "Select one local file and keep File Explorer in front",
+            ),
+            Status::FileFailed => self.t(
+                "文件请求失败，请检查两端插件版本、连接和所选文件",
+                "File request failed. Check plugin versions, connection and file.",
             ),
             Status::Waiting => self.t("等待电脑响应…", "Waiting for computer…"),
             Status::Sent => self.t("已复制到电脑", "Copied to computer"),
@@ -258,8 +262,8 @@ impl Page {
                 "Text exceeds 1 KiB. Try a shorter selection.",
             ),
             Status::NoSelection => self.t(
-                "请在电脑前台窗口中选中一段可读取的短文字",
-                "Select a short passage in a supported window",
+                "无法读取选区，请保持窗口在前台，选中文字不超过 1 KiB",
+                "Keep the window in front and select up to 1 KiB of text",
             ),
             Status::Denied => self.t(
                 "操作未获允许，请检查两端权限",

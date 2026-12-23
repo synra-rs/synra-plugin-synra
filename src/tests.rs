@@ -59,6 +59,17 @@ fn only_matching_reply_writes_once() {
 }
 
 #[test]
+fn rejected_file_request_is_distinct_from_missing_selection() {
+    for (wire, expected) in [("failed", Status::FileFailed), ("missing", Status::NoFile)] {
+        let mut x = waiting(Kind::Pull);
+        let reply = json!({"requestId":"request","status":wire});
+        assert!(x.receive("computer", &reply, 1, |_| false));
+        assert_eq!(x.status, Some(expected));
+        assert!(x.pending.is_none());
+    }
+}
+
+#[test]
 fn file_request_never_accepts_text_or_claims_delivery() {
     let mut x = waiting(Kind::Pull);
     let redirected = json!({"requestId":"request","status":"queued","text":"not a file"});

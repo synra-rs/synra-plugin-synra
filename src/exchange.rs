@@ -48,6 +48,7 @@ pub enum Status {
     Waiting,
     FileQueued,
     NoFile,
+    FileFailed,
     Sent,
     PasteSent,
     ClipboardOnly,
@@ -162,6 +163,7 @@ impl Exchange {
             }
             (Kind::Pull, Some("queued"), None) => Status::FileQueued,
             (Kind::Pull, Some("missing"), None) => Status::NoFile,
+            (Kind::Pull, Some("failed"), None) => Status::FileFailed,
             (Kind::Send, Some("written"), None) => Status::Sent,
             (Kind::Send, Some("pasteSent"), None) => Status::PasteSent,
             (Kind::Send, Some("clipboardOnly"), None) => Status::ClipboardOnly,

@@ -1,7 +1,7 @@
 {
   "$schema": "https://synra-app.dev/schema/manifest/v1.json",
   "id": "@synra-plugin/synra",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "title": "Synra",
   "description": "在手机和电脑间复制文字、粘贴和传输文件。",
   "locales": {
@@ -76,7 +76,7 @@
     },
     {
       "cap": "platform:simulate-keys",
-      "reason": "无法直接读取网页选区时按 Ctrl+C。",
+      "reason": "无法直接读取浏览器或 Codex 的选区时按 Ctrl+C。",
       "optional": true
     },
     {

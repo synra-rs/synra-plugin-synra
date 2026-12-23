@@ -27,6 +27,16 @@ fn reply(peer: &str, id: &str, status: &str, text: Option<&str>) -> Outcome {
     host::device_send(peer, REPLY, &body.to_string())
 }
 
+// Only the foreground provider can report a missing selection. A malformed
+// ticket, incompatible host or busy queue tells us nothing about the selection.
+fn rejected(kind: Kind, code: &str) -> &'static str {
+    match (kind, code) {
+        (_, "capabilityDenied") => "denied",
+        (Kind::Pull, "missing") | (Kind::Copy, "unavailable") => "missing",
+        _ => "failed",
+    }
+}
+
 impl Receiver {
     pub fn accept(&mut self, peer: &str, name: &str, body: &Value, now: u64) -> Option<Outcome> {
         let id = body["requestId"].as_str().filter(|s| valid_id(s))?;
@@ -68,19 +78,10 @@ impl Receiver {
                     .filter(|s| valid_id(s))
                     .map(str::to_owned)
             }),
-            _ => None,
+            Outcome::Err(error) => return Some(reply(peer, id, rejected(kind, &error.code), None)),
         };
         let Some(local) = local else {
-            return Some(reply(
-                peer,
-                id,
-                if kind != Kind::Send {
-                    "missing"
-                } else {
-                    "failed"
-                },
-                None,
-            ));
+            return Some(reply(peer, id, "failed", None));
         };
         self.queue.push_back(Ticket {
             request: Request::new(peer, id.into(), kind, now, 40_000),
@@ -112,7 +113,6 @@ impl Receiver {
                 Some(body["text"].as_str().filter(|s| valid_text(s))?),
             ),
             (Kind::Pull, "completed") => ("queued", None),
-            (Kind::Pull, "failed") => ("missing", None),
             (Kind::Send, "pasteSent") => ("pasteSent", None),
             (Kind::Send, "clipboardOnly") => ("clipboardOnly", None),
             (Kind::Send, "completed") => ("written", None),
@@ -122,4 +122,15 @@ impl Receiver {
         };
         Some(reply(peer, &req.id, status, text))
     }
+}
+
+#[test]
+fn host_errors_do_not_imply_an_empty_selection() {
+    for code in ["badArgument", "busy", "notImplemented", "rateLimited"] {
+        assert_eq!(rejected(Kind::Pull, code), "failed");
+        assert_eq!(rejected(Kind::Copy, code), "failed");
+    }
+    assert_eq!(rejected(Kind::Pull, "missing"), "missing");
+    assert_eq!(rejected(Kind::Copy, "unavailable"), "missing");
+    assert_eq!(rejected(Kind::Pull, "capabilityDenied"), "denied");
 }
