@@ -59,26 +59,51 @@ fn only_matching_reply_writes_once() {
 }
 
 #[test]
-fn rejected_file_request_is_distinct_from_missing_selection() {
-    for (wire, expected) in [("failed", Status::FileFailed), ("missing", Status::NoFile)] {
-        let mut x = waiting(Kind::Pull);
-        let reply = json!({"requestId":"request","status":wire});
-        assert!(x.receive("computer", &reply, 1, |_| false));
-        assert_eq!(x.status, Some(expected));
-        assert!(x.pending.is_none());
+fn pull_progress_never_confuses_queued_or_verified_with_saved() {
+    use crate::pull::Pull;
+    let show =
+        |state| Pull::for_test(json!({"state":state,"received":68,"total":100})).message(false);
+    assert_eq!(show("transferring").as_deref(), Some("正在接收 68%"));
+    assert_eq!(
+        show("completed").as_deref(),
+        Some("获取完成，已保存到收件箱")
+    );
+    for state in [
+        "queued",
+        "waiting",
+        "verifying",
+        "failed",
+        "cancelled",
+        "storageFailed",
+        "noSelection",
+    ] {
+        assert_ne!(show(state), show("completed"));
     }
+    assert_ne!(show("denied"), show("noSelection"));
+    let issues: std::collections::HashSet<_> = [
+        "noSelection",
+        "multiple",
+        "notFile",
+        "tooLarge",
+        "unreadable",
+        "unavailable",
+    ]
+    .map(show)
+    .into_iter()
+    .collect();
+    assert_eq!(issues.len(), 6);
 }
 
 #[test]
-fn file_request_never_accepts_text_or_claims_delivery() {
-    let mut x = waiting(Kind::Pull);
-    let redirected = json!({"requestId":"request","status":"queued","text":"not a file"});
-    assert!(!x.receive("computer", &redirected, 20, |_| true));
-    let queued = json!({"requestId":"request","status":"queued"});
-    assert!(!x.receive("other", &queued, 20, |_| true));
-    assert!(x.receive("computer", &queued, 21, |_| false));
-    assert_eq!(x.status, Some(Status::FileQueued));
-    assert!(!x.receive("computer", &queued, 22, |_| true));
+fn text_replies_cannot_complete_file_requests() {
+    for kind in [Kind::Copy, Kind::Send] {
+        let mut exchange = waiting(kind);
+        for status in ["queued", "completed"] {
+            let reply = json!({"requestId":"request","status":status});
+            assert!(!exchange.receive("computer", &reply, 1, |_| true));
+        }
+        assert!(exchange.pending.is_some());
+    }
 }
 
 #[test]

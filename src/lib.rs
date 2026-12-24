@@ -8,6 +8,7 @@ mod files;
 #[cfg(target_arch = "wasm32")]
 mod guest;
 mod page;
+mod pull;
 mod receiver;
 #[cfg(test)]
 mod tests;

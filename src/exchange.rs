@@ -1,4 +1,4 @@
-//! Only one user-initiated operation can own the next reply.
+//! Only one clipboard operation can own the next text reply.
 use serde_json::{Value, json};
 use synra_plugin_sdk::{Outcome, host};
 
@@ -30,7 +30,6 @@ pub fn valid_text(text: &str) -> bool {
 pub enum Kind {
     Copy,
     Send,
-    Pull,
 }
 
 impl Kind {
@@ -38,7 +37,6 @@ impl Kind {
         match self {
             Self::Copy => SELECTION,
             Self::Send => WRITE,
-            Self::Pull => FILE,
         }
     }
 }
@@ -46,9 +44,6 @@ impl Kind {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Status {
     Waiting,
-    FileQueued,
-    NoFile,
-    FileFailed,
     Sent,
     PasteSent,
     ClipboardOnly,
@@ -76,7 +71,6 @@ impl Exchange {
         let id = host::env_request_id();
         let mut body = json!({"requestId":id});
         let event = match kind {
-            Kind::Pull => PULL,
             Kind::Copy => {
                 if !host::env_can(WRITE) {
                     self.status = Some(Status::Denied);
@@ -161,9 +155,6 @@ impl Exchange {
                 self.status = Some(Status::Review);
                 return true;
             }
-            (Kind::Pull, Some("queued"), None) => Status::FileQueued,
-            (Kind::Pull, Some("missing"), None) => Status::NoFile,
-            (Kind::Pull, Some("failed"), None) => Status::FileFailed,
             (Kind::Send, Some("written"), None) => Status::Sent,
             (Kind::Send, Some("pasteSent"), None) => Status::PasteSent,
             (Kind::Send, Some("clipboardOnly"), None) => Status::ClipboardOnly,

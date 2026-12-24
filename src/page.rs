@@ -1,3 +1,5 @@
+mod messages;
+
 use crate::exchange::{Exchange, Kind, SELECTION, Status, WRITE};
 use synra_plugin_sdk::{
     DeviceTarget,
@@ -15,6 +17,7 @@ pub struct Page {
     revision: u64,
     devices: DesktopPicker,
     choose: bool,
+    pub(crate) pull: crate::pull::Pull,
     pub(crate) files: crate::files::Files,
 }
 
@@ -65,6 +68,7 @@ impl Page {
     pub fn tree(&mut self) -> ViewTree {
         let mut nodes = if self.mobile {
             self.update(host::device_list().map_err(Into::into));
+            self.pull.refresh();
             self.exchange.expire(host::env_monotonic_ms());
             self.controls()
         } else {
@@ -91,6 +95,9 @@ impl Page {
             };
             vec![Node::text(2, status)]
         };
+        if let Some(text) = self.pull.message(self.en) {
+            nodes.push(Node::text(30, text));
+        }
         if let Some(status) = self.exchange.status {
             nodes.push(Node::text(4, self.message(status)));
         }
@@ -117,7 +124,7 @@ impl Page {
                         self.t("切换电脑", "Change computer")
                     ),
                     "change",
-                    !busy,
+                    !busy && !self.pull.active(),
                 ));
             } else {
                 nodes.push(Node::status(2, label(peer)));
@@ -134,12 +141,14 @@ impl Page {
                 "send",
                 !busy,
             ));
-            nodes.push(Node::button(
-                22,
-                self.t("获取电脑选中文件", "Get selected file"),
-                "pull",
-                !busy,
-            ));
+            if !busy && !self.pull.active() {
+                nodes.push(Node::request_file(
+                    22,
+                    self.t("获取电脑选中文件", "Get selected file"),
+                    &peer.id,
+                    "pull",
+                ));
+            }
             self.files.controls(&mut nodes, &peer.id, self.en, busy);
         } else if let Some(error) = self.devices.error() {
             nodes.push(Node::text(
@@ -188,12 +197,28 @@ impl Page {
                 nodes.push(Node::button(17, self.t("下一页", "Next"), "next", true));
             }
         }
+        if self.pull.active() {
+            nodes.push(Node::button(
+                31,
+                self.t("取消获取", "Cancel request"),
+                "cancelPull",
+                true,
+            ));
+        }
         nodes
     }
 
     pub fn interact(&mut self, event: Interaction) -> Result<ViewEffect, ViewError> {
         if event.id != self.id || event.request <= self.revision {
             return Err(ViewError::Stale);
+        }
+        if self.mobile
+            && (event.node, event.binding.as_str()) == (31, "cancelPull")
+            && matches!(event.input, ViewInput::Press)
+        {
+            self.revision = event.request;
+            self.pull.cancel()?;
+            return Ok(ViewEffect::Refresh);
         }
         if self.mobile
             && self.devices.error() == Some(RosterError::Unavailable)
@@ -208,6 +233,13 @@ impl Page {
         }
         self.revision = event.request;
         self.exchange.status = None;
+        if let (22, "pull", ViewInput::Attachment(handle)) =
+            (event.node, event.binding.as_str(), &event.input)
+        {
+            let peer = self.devices.online().ok_or(ViewError::Stale)?;
+            self.pull.start(handle, &peer.id)?;
+            return Ok(ViewEffect::Refresh);
+        }
         if let (23, "pickFile", ViewInput::Attachment(handle)) =
             (event.node, event.binding.as_str(), &event.input)
         {
@@ -229,7 +261,6 @@ impl Page {
                 self.choose = true;
             }
             (20, "copy", Some(peer)) => self.exchange.start(&peer.id, Kind::Copy),
-            (22, "pull", Some(peer)) => self.exchange.start(&peer.id, Kind::Pull),
             (25, "cancelFile", Some(peer)) => self.files.cancel(&peer.id)?,
             (27, "refreshFile", Some(_)) => {}
             (28, "forgetFile", Some(_)) => self.files.forget()?,
@@ -240,53 +271,5 @@ impl Page {
             Some(req) => ViewEffect::RefreshSchedule(vec![req.until, req.until + 34_000]),
             None => ViewEffect::Refresh,
         })
-    }
-
-    fn message(&self, status: Status) -> &'static str {
-        match status {
-            Status::FileQueued => self.t("请在文件收件箱接收", "Accept the file in your inbox"),
-            Status::NoFile => self.t(
-                "请在资源管理器中选中一个本地文件，并保持窗口在前台",
-                "Select one local file and keep File Explorer in front",
-            ),
-            Status::FileFailed => self.t(
-                "文件请求失败，请检查两端插件版本、连接和所选文件",
-                "File request failed. Check plugin versions, connection and file.",
-            ),
-            Status::Waiting => self.t("等待电脑响应…", "Waiting for computer…"),
-            Status::Sent => self.t("已复制到电脑", "Copied to computer"),
-            Status::Copied => self.t("已复制到手机", "Copied to phone"),
-            Status::Empty => self.t("请先在手机上复制文字", "Copy some text on your phone first"),
-            Status::TooLong => self.t(
-                "文字超过 1 KiB，请缩短后重试",
-                "Text exceeds 1 KiB. Try a shorter selection.",
-            ),
-            Status::NoSelection => self.t(
-                "无法读取选区，请保持窗口在前台，选中文字不超过 1 KiB",
-                "Keep the window in front and select up to 1 KiB of text",
-            ),
-            Status::Denied => self.t(
-                "操作未获允许，请检查两端权限",
-                "Check permissions on both devices",
-            ),
-            Status::Failed => self.t(
-                "操作失败，请检查剪切板和连接",
-                "Check your clipboard and connection",
-            ),
-            Status::Offline => self.t("电脑已离线或移除", "Computer disconnected"),
-            Status::Timeout => self.t(
-                "未收到回复，请检查电脑是否启用了 Synra 插件",
-                "No reply. Check that Synra is enabled on your computer.",
-            ),
-            Status::Review => self.t("请在电脑上确认分享", "Approve sharing on your computer"),
-            Status::PasteSent => self.t(
-                "已写入剪贴板并发送粘贴快捷键",
-                "Copied and sent paste shortcut",
-            ),
-            Status::ClipboardOnly => self.t(
-                "已写入剪贴板，未确认粘贴，请检查电脑",
-                "Copied. Check the computer before pasting manually.",
-            ),
-        }
     }
 }

@@ -13,6 +13,7 @@ struct Runtime {
     page: Option<Page>,
     transfers: crate::files::Files,
     receiver: Receiver,
+    pull: crate::pull::Pull,
 }
 
 thread_local! {
@@ -42,6 +43,10 @@ impl Runtime {
         let now = host::env_monotonic_ms();
         let desktop = host::env_host_kind() == "desktop";
         if local && desktop && name == "_synra.action.completed" {
+            if body["action"] == FILE {
+                // The receiving host reports progress and publication on the request channel.
+                return Some(ok());
+            }
             return self
                 .receiver
                 .complete(peer, event["requestId"].as_str()?, body, now);
@@ -114,6 +119,7 @@ impl views::Guest for Plugin {
                 ctx.language.starts_with("en"),
             );
             page.files = std::mem::take(&mut s.transfers);
+            page.pull = std::mem::take(&mut s.pull);
             let tree = page.tree();
             s.page = Some(page);
             Ok(tree)
@@ -135,6 +141,7 @@ impl views::Guest for Plugin {
         STATE.with_borrow_mut(|s| {
             if let Some(page) = s.page.take_if(|p| p.id == id) {
                 s.transfers = page.files;
+                s.pull = page.pull;
             }
         });
     }

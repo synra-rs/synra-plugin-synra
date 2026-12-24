@@ -32,7 +32,7 @@ fn reply(peer: &str, id: &str, status: &str, text: Option<&str>) -> Outcome {
 fn rejected(kind: Kind, code: &str) -> &'static str {
     match (kind, code) {
         (_, "capabilityDenied") => "denied",
-        (Kind::Pull, "missing") | (Kind::Copy, "unavailable") => "missing",
+        (Kind::Copy, "unavailable") => "missing",
         _ => "failed",
     }
 }
@@ -40,8 +40,25 @@ fn rejected(kind: Kind, code: &str) -> &'static str {
 impl Receiver {
     pub fn accept(&mut self, peer: &str, name: &str, body: &Value, now: u64) -> Option<Outcome> {
         let id = body["requestId"].as_str().filter(|s| valid_id(s))?;
+        if name == PULL {
+            if body.as_object()?.len() != 1
+                || !host::env_can(FILE)
+                || !host::env_can("file:transfer:send")
+            {
+                return None;
+            }
+            if !matches!(
+                self.seen.admit(peer, id, now, 60_000, || Some(()))?,
+                Admission::New(_)
+            ) {
+                return None;
+            }
+            return Some(match transfers::selection() {
+                Ok(_) => Outcome::Ok(String::new()),
+                Err(error) => Outcome::Err(error),
+            });
+        }
         let kind = match name {
-            PULL if body.as_object()?.len() == 1 => Kind::Pull,
             COPY if body.as_object()?.len() == 1 => Kind::Copy,
             SEND if body.as_object()?.len() == 2 && valid_text(body["text"].as_str()?) => {
                 Kind::Send
@@ -57,21 +74,14 @@ impl Receiver {
         if self.queue.len() >= 16 {
             return Some(reply(peer, id, "failed", None));
         }
-        if !host::env_can(kind.capability())
-            || (kind == Kind::Pull && !host::env_can("file:transfer:send"))
-        {
+        if !host::env_can(kind.capability()) {
             return Some(reply(peer, id, "denied", None));
         }
         let result = match kind {
-            Kind::Pull => match transfers::selection() {
-                Ok(ticket) => Outcome::Ok(ticket.into_string()),
-                Err(error) => Outcome::Err(error),
-            },
             Kind::Copy => host::platform_read_selection(),
             Kind::Send => host::platform_write_clipboard(body["text"].as_str()?),
         };
         let local = match result {
-            Outcome::Ok(id) if kind == Kind::Pull && valid_id(&id) => Some(id),
             Outcome::Ok(json) => serde_json::from_str::<Value>(&json).ok().and_then(|v| {
                 v["approval"]
                     .as_str()
@@ -112,7 +122,6 @@ impl Receiver {
                 "copied",
                 Some(body["text"].as_str().filter(|s| valid_text(s))?),
             ),
-            (Kind::Pull, "completed") => ("queued", None),
             (Kind::Send, "pasteSent") => ("pasteSent", None),
             (Kind::Send, "clipboardOnly") => ("clipboardOnly", None),
             (Kind::Send, "completed") => ("written", None),
@@ -127,10 +136,8 @@ impl Receiver {
 #[test]
 fn host_errors_do_not_imply_an_empty_selection() {
     for code in ["badArgument", "busy", "notImplemented", "rateLimited"] {
-        assert_eq!(rejected(Kind::Pull, code), "failed");
         assert_eq!(rejected(Kind::Copy, code), "failed");
     }
-    assert_eq!(rejected(Kind::Pull, "missing"), "missing");
     assert_eq!(rejected(Kind::Copy, "unavailable"), "missing");
-    assert_eq!(rejected(Kind::Pull, "capabilityDenied"), "denied");
+    assert_eq!(rejected(Kind::Copy, "capabilityDenied"), "denied");
 }
