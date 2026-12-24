@@ -1,12 +1,14 @@
 {
   "$schema": "https://synra-app.dev/schema/manifest/v1.json",
   "id": "@synra-plugin/synra",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "title": "Synra",
   "description": "在手机和电脑间复制文字、粘贴和传输文件。",
   "locales": {
     "en": {
       "title": "Synra",
+      "homeAction": "Transfer text and files",
+      "pluginAction": "File inbox",
       "description": "Copy, paste and transfer files between your phone and computer."
     }
   },
@@ -41,6 +43,27 @@
         "forgetFile"
       ]
     }
+  },
+  "contributes": {
+    "home.actions": [
+      {
+        "id": "transfer",
+        "title": "传文字和文件",
+        "icon": "arrow-left-right",
+        "platforms": ["mobile"],
+        "defaultVisible": true,
+        "command": "open"
+      }
+    ],
+    "plugin.actions": [
+      {
+        "id": "inbox",
+        "title": "文件收件箱",
+        "icon": "inbox",
+        "platforms": ["mobile"],
+        "command": "host.openInbox"
+      }
+    ]
   },
   "shareHandlers": [{ "kinds": ["file"] }],
   "capabilities": [
