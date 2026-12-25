@@ -49,9 +49,9 @@ impl Page {
         let lib = self.library.as_mut().ok_or(ViewError::Stale)?;
         lib.notice = None;
         match (event.node, binding) {
-            (1001, "library") if lib.confirm => lib.confirm = false,
-            (1001, "library") if lib.selected.is_some() => lib.selected = None,
-            (1001, "library") => self.library = None,
+            (1015, "library") if lib.confirm => lib.confirm = false,
+            (1014, "library") if lib.selected.is_some() && !lib.confirm => lib.selected = None,
+            (1001, "library") if lib.selected.is_none() => self.library = None,
             (1002 | 1003, "library") => lib.tasks = event.node == 1003,
             (1004, "library") if !lib.cursors.is_empty() => {
                 lib.cursors.pop();
@@ -131,14 +131,14 @@ impl Library {
     pub(super) fn tree(&mut self, en: bool, mobile: bool) -> ViewTree {
         let mut out = Layout::default();
         self.displayed.clear();
-        let title = if self.confirm {
-            t(en, "确认删除", "Confirm deletion")
+        let (back, title) = if self.confirm {
+            (1015, t(en, "确认删除", "Confirm deletion"))
         } else if self.selected.is_some() {
-            t(en, "文件详情", "File details")
+            (1014, t(en, "文件详情", "File details"))
         } else {
-            t(en, "我的文件", "My files")
+            (1001, t(en, "我的文件", "My files"))
         };
-        out.push(Node::back(1001, title, "library"));
+        out.push(Node::back(back, title, "library"));
         if let Some((zh, english)) = self.notice {
             out.push(Node::feedback(1007, t(en, zh, english)));
         }
