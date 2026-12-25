@@ -1,5 +1,6 @@
 use super::{Layout, Node, Page};
 use crate::exchange::{Exchange, Status};
+use synra_plugin_sdk::views::GroupRole;
 use synra_plugin_sdk::{DeviceTarget, devices::RosterError};
 
 fn label(peer: &DeviceTarget) -> String {
@@ -40,7 +41,7 @@ impl Page {
         let many = self.devices.visible().len() > 1
             || self.devices.can_turn(true)
             || self.devices.can_turn(false);
-        out.group(43, |row| {
+        out.group(43, GroupRole::Device, |row| {
             row.push(Node::text(2, label(peer)));
             row.push(Node::status(3, self.t("在线", "Online")));
             if many {
@@ -80,7 +81,7 @@ impl Page {
                 self.t("请先在「设备」中配对电脑", "Pair a computer first"),
             ));
         } else {
-            out.group(42, |section| {
+            out.group(42, GroupRole::Section, |section| {
                 section.push(Node::text(2, self.t("选择电脑", "Choose a computer")));
                 for (index, peer) in self.devices.visible().iter().enumerate() {
                     let index = index as u32;
@@ -93,7 +94,7 @@ impl Page {
                         self.t("离线", "Offline")
                     };
                     let suffix = peer.id.get(28..).unwrap_or_default();
-                    section.group(60 + index, |row| {
+                    section.group(60 + index, GroupRole::Device, |row| {
                         row.push(Node::button(10 + index, label(peer), "select", peer.online));
                         row.push(Node::text(70 + index, format!("{state} · {suffix}")));
                     });
@@ -117,7 +118,7 @@ impl Page {
         if !self.switching
             && let Some(status) = self.exchange.status
         {
-            out.push(Node::text(4, self.message(status)));
+            out.push(Node::feedback(4, self.message(status)));
         }
     }
 }

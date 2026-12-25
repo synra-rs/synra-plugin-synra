@@ -64,7 +64,12 @@ impl Files {
         let terminal = match state {
             "completed" => Some("completed"),
             "cancelled" => Some("cancelled"),
-            "failed" => Some("failed"),
+            "failed" | "io_error" | "digest_mismatch" | "too_large" | "idle_timeout"
+            | "total_timeout" => Some("failed"),
+            "plugin_missing" => Some("missing"),
+            "plugin_denied" => Some("denied"),
+            "plugin_unavailable" => Some("disabled"),
+            "file_quota" => Some("quota"),
             "unconfirmed" => Some("unconfirmed"),
             _ => None,
         };
@@ -84,8 +89,24 @@ impl Files {
                     "completed" => t("文件已送达", "File delivered"),
                     "cancelled" => t("已取消发送", "Transfer cancelled"),
                     "unconfirmed" => t(
-                        "未确认送达，请检查对方收件箱",
-                        "Check the recipient’s inbox",
+                        "未确认送达，请检查对方的「我的文件」",
+                        "Check My files on the other device",
+                    ),
+                    "missing" => t(
+                        "请对方先安装 Synra 插件",
+                        "Ask the recipient to install the Synra plugin",
+                    ),
+                    "disabled" => t(
+                        "请对方启用 Synra 插件",
+                        "Ask the recipient to enable the Synra plugin",
+                    ),
+                    "denied" => t(
+                        "对方未授权接收文件",
+                        "File reception is not permitted on the other device",
+                    ),
+                    "quota" => t(
+                        "对方插件的文件空间已满",
+                        "The recipient’s file storage is full",
                     ),
                     "notSent" => t(
                         "文件未发送，请检查连接和权限",
@@ -96,7 +117,7 @@ impl Files {
                         "Transfer failed. Check the connection.",
                     ),
                 };
-                nodes.push(Node::status(24, label));
+                nodes.push(Node::feedback(24, label));
             } else {
                 nodes.push(Node::text(
                     57,
@@ -130,10 +151,10 @@ impl Files {
         } else {
             t("发送中，请在电脑上接收", "Accept on your computer")
         };
-        nodes.push(Node::status(24, message));
+        nodes.push(Node::feedback(24, message));
         if same {
             if let Some(p) = progress {
-                nodes.push(Node::status(49, format!("{p}%")));
+                nodes.push(Node::progress(49, p as u8));
             }
             if unknown {
                 nodes.push(Node::button(

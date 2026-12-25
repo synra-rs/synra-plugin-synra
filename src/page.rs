@@ -1,6 +1,7 @@
 mod desktop;
 mod devices;
 mod interaction;
+mod library;
 mod messages;
 mod mobile;
 #[cfg(test)]
@@ -20,6 +21,7 @@ pub struct Page {
     pub en: bool,
     pub exchange: Exchange,
     revision: u64,
+    library: Option<library::Library>,
     devices: DesktopPicker,
     choose: bool,
     switching: bool,
@@ -43,14 +45,19 @@ impl Page {
     }
 
     pub fn tree(&mut self) -> ViewTree {
-        if self.mobile {
+        if let Some(library) = &mut self.library {
+            return library.tree(self.en, self.mobile);
+        }
+        let mut tree = if self.mobile {
             self.update(host::device_list().map_err(Into::into));
             self.pull.refresh();
             self.exchange.expire(host::env_monotonic_ms());
             self.mobile_tree()
         } else {
             self.desktop_tree(host::env_can)
-        }
+        };
+        library::toolbar(&mut tree, self.en);
+        tree
     }
 }
 
@@ -67,11 +74,16 @@ impl Layout {
         self.nodes.push(node);
     }
 
-    fn group(&mut self, id: u32, build: impl FnOnce(&mut Layout)) {
+    fn group(
+        &mut self,
+        id: u32,
+        role: synra_plugin_sdk::views::GroupRole,
+        build: impl FnOnce(&mut Layout),
+    ) {
         let mut inner = Self::default();
         build(&mut inner);
         self.nodes.extend(inner.nodes);
-        self.push(Node::column(id, inner.children));
+        self.push(Node::group(id, role, inner.children));
     }
 
     fn finish(mut self) -> ViewTree {

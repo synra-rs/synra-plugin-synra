@@ -68,7 +68,7 @@ fn pull_progress_never_confuses_queued_or_verified_with_saved() {
     assert_eq!(pull.progress(), Some(68));
     assert_eq!(
         show("completed").as_deref(),
-        Some("获取完成，已保存到收件箱")
+        Some("获取完成，已保存到「我的文件」")
     );
     for state in [
         "queued",

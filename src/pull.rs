@@ -1,4 +1,4 @@
-//! Only a local, host-owned inbox job can report the outcome of a file request.
+//! Only a local, plugin transfer task can report the outcome of a file request.
 use crate::exchange::PULL;
 use serde_json::{Value, json};
 use synra_plugin_sdk::{Outcome, host, transfers::TransferId, views::ViewError};
@@ -90,7 +90,7 @@ impl Pull {
             Some("waiting") => t("等待电脑响应…", "Waiting for computer…"),
             Some("transferring") => t("正在接收", "Receiving"),
             Some("verifying") => t("正在校验文件…", "Verifying file…"),
-            Some("completed") => t("获取完成，已保存到收件箱", "Saved to your inbox"),
+            Some("completed") => t("获取完成，已保存到「我的文件」", "Saved to My files"),
             Some("cancelling") => t("正在取消…", "Cancelling…"),
             Some("cancelled") => t("已取消获取", "Request cancelled"),
             Some("expired") => t("获取超时，请重试", "Request timed out. Try again."),
@@ -129,8 +129,8 @@ impl Pull {
                 "Check the connection and try again.",
             ),
             _ => t(
-                "无法查询进度，请查看文件收件箱",
-                "Check your inbox for the result.",
+                "无法查询进度，请查看「我的文件」",
+                "Check My files for the result.",
             ),
         };
         Some(text.to_owned())

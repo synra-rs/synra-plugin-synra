@@ -10,6 +10,13 @@ impl Page {
         if event.id != self.id || event.request <= self.revision {
             return Err(ViewError::Stale);
         }
+        if self.library.is_some() || (event.node, event.binding.as_str()) == (1000, "openFiles") {
+            if !matches!(event.input, ViewInput::Press) {
+                return Err(ViewError::Rejected);
+            }
+            self.revision = event.request;
+            return self.library_action(event);
+        }
         if self.mobile
             && (event.node, event.binding.as_str()) == (31, "cancelPull")
             && matches!(event.input, ViewInput::Press)

@@ -30,6 +30,7 @@ fn children(tree: &ViewTree, id: u32) -> &[u32] {
     tree.nodes
         .iter()
         .find_map(|n| match &n.control {
+            ViewControl::Group(group) if n.id == id => Some(group.children.as_slice()),
             ViewControl::Column(children) if n.id == id => Some(children.as_slice()),
             _ => None,
         })

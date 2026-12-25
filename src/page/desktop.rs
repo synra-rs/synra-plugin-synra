@@ -1,5 +1,6 @@
 use super::{Layout, Node, Page, ViewTree};
 use crate::exchange::{FILE, SELECTION, WRITE};
+use synra_plugin_sdk::views::GroupRole;
 
 impl Page {
     pub(super) fn desktop_tree(&self, can: impl Fn(&str) -> bool) -> ViewTree {
@@ -53,14 +54,14 @@ impl Page {
                 "Open Transfer text and files on your phone and select this computer.",
             ),
         ));
-        out.group(80, |group| {
+        out.group(80, GroupRole::Section, |group| {
             group.push(Node::text(83, self.t("文字", "Text")));
             group.push(Node::status(84, self.t("复制到手机", "Copy to phone")));
             group.push(Node::text(85, copy));
             group.push(Node::status(86, self.t("发送到电脑", "Send to computer")));
             group.push(Node::text(87, paste));
         });
-        out.group(81, |group| {
+        out.group(81, GroupRole::Section, |group| {
             group.push(Node::text(88, self.t("文件", "Files")));
             group.push(Node::status(
                 89,

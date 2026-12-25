@@ -1,5 +1,6 @@
 use super::{Kind, Layout, Node, Page, ViewTree};
 use synra_plugin_sdk::DeviceTarget;
+use synra_plugin_sdk::views::GroupRole;
 
 impl Page {
     pub(crate) fn mobile_tree(&mut self) -> ViewTree {
@@ -13,10 +14,10 @@ impl Page {
             self.text_section(&mut out, busy);
             let mut nodes = Vec::new();
             self.files.controls(&mut nodes, &peer.id, self.en, busy);
-            out.group(41, |files| {
+            out.group(41, GroupRole::Section, |files| {
                 files.push(Node::text(51, if self.en { "Files" } else { "文件" }));
                 self.download(files, Some(peer), busy);
-                files.group(47, |row| {
+                files.group(47, GroupRole::Upload, |row| {
                     for node in nodes {
                         row.push(node);
                     }
@@ -32,7 +33,7 @@ impl Page {
     }
 
     fn text_section(&self, out: &mut Layout, busy: bool) {
-        out.group(40, |section| {
+        out.group(40, GroupRole::Section, |section| {
             section.push(Node::text(50, self.t("文字", "Text")));
             for (kind, id, binding, title, hint) in [
                 (
@@ -56,18 +57,26 @@ impl Page {
                     ),
                 ),
             ] {
-                section.group(id + 24, |row| {
-                    row.push(Node::button(id, title, binding, !busy));
-                    if let Some(status) = self
-                        .exchange
-                        .status
-                        .filter(|_| self.last_text == Some(kind))
-                    {
-                        row.push(Node::text(4, self.message(status)));
+                section.group(
+                    id + 24,
+                    if id == 20 {
+                        GroupRole::Copy
                     } else {
-                        row.push(Node::text(id + 32, hint));
-                    }
-                });
+                        GroupRole::Paste
+                    },
+                    |row| {
+                        row.push(Node::button(id, title, binding, !busy));
+                        if let Some(status) = self
+                            .exchange
+                            .status
+                            .filter(|_| self.last_text == Some(kind))
+                        {
+                            row.push(Node::feedback(4, self.message(status)));
+                        } else {
+                            row.push(Node::text(id + 32, hint));
+                        }
+                    },
+                );
             }
         });
     }
@@ -81,25 +90,25 @@ impl Page {
         } else {
             self.t("获取电脑文件", "Get file from computer")
         };
-        out.group(46, |row| {
+        out.group(46, GroupRole::Download, |row| {
             if let Some(peer) = peer.filter(|_| !busy && !self.pull.active()) {
                 row.push(Node::request_file(22, title, &peer.id, "pull"));
             } else {
                 row.push(Node::text(54, title));
             }
             if let Some(message) = self.pull.message(self.en) {
-                row.push(Node::text(30, message));
+                row.push(Node::feedback(30, message));
             } else {
                 row.push(Node::text(
                     55,
                     self.t(
-                        "将电脑选中的文件存入收件箱",
-                        "Save the selected file to your inbox",
+                        "将电脑选中的文件存入「我的文件」",
+                        "Save the selected file to My files",
                     ),
                 ));
             }
             if let Some(percent) = self.pull.progress() {
-                row.push(Node::status(48, format!("{percent}%")));
+                row.push(Node::progress(48, percent as u8));
             }
             if self.pull.active() {
                 row.push(Node::button(
