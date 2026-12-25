@@ -142,6 +142,7 @@ impl views::Guest for Plugin {
             if let Some(page) = s.page.take_if(|p| p.id == id) {
                 s.transfers = page.files;
                 s.pull = page.pull;
+                s.pull.clear_result();
             }
         });
     }

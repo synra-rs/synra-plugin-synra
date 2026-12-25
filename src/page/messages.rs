@@ -1,4 +1,5 @@
-use super::{Page, Status};
+use super::Page;
+use crate::exchange::Status;
 
 impl Page {
     pub(super) fn message(&self, status: Status) -> &'static str {

@@ -63,7 +63,9 @@ fn pull_progress_never_confuses_queued_or_verified_with_saved() {
     use crate::pull::Pull;
     let show =
         |state| Pull::for_test(json!({"state":state,"received":68,"total":100})).message(false);
-    assert_eq!(show("transferring").as_deref(), Some("正在接收 68%"));
+    assert_eq!(show("transferring").as_deref(), Some("正在接收"));
+    let pull = Pull::for_test(json!({"state":"transferring","received":68,"total":100}));
+    assert_eq!(pull.progress(), Some(68));
     assert_eq!(
         show("completed").as_deref(),
         Some("获取完成，已保存到收件箱")
@@ -146,22 +148,27 @@ fn one_computer_needs_no_picker_but_never_switches_automatically() {
     };
     let mut page = Page::new(7, true, true);
     page.update(Ok(vec![desktop("home"), desktop("work")]));
-    assert!(!page.controls().iter().any(|n| n.id == 20));
+    assert!(!page.mobile_tree().nodes.iter().any(|n| n.id == 20));
     let mut page = Page::new(8, true, true);
     page.update(Ok(vec![desktop("home")]));
     assert_eq!(
-        page.controls().iter().map(|n| n.id).collect::<Vec<_>>(),
+        page.mobile_tree()
+            .nodes
+            .iter()
+            .filter(|n| matches!(n.id, 2 | 20..=23))
+            .map(|n| n.id)
+            .collect::<Vec<_>>(),
         [2, 20, 21, 22, 23]
     );
     page.exchange = waiting(Kind::Copy);
     page.update(Err(synra_plugin_sdk::devices::RosterError::Unavailable));
     assert!(page.exchange.pending.is_some());
-    assert!(page.controls().iter().any(|n| n.id == 29));
+    assert!(page.mobile_tree().nodes.iter().any(|n| n.id == 29));
     page.update(Ok(vec![desktop("home")]));
     assert!(page.exchange.pending.is_some());
     page.update(Ok(vec![desktop("work")]));
     assert!(page.exchange.pending.is_none());
-    assert!(!page.controls().iter().any(|n| n.id == 20));
+    assert!(!page.mobile_tree().nodes.iter().any(|n| n.id == 20));
 }
 
 #[test]

@@ -6,6 +6,7 @@ use synra_plugin_sdk::{Outcome, host, transfers::TransferId, views::ViewError};
 #[derive(Default)]
 pub struct Pull {
     job: Option<TransferId>,
+    source: Option<String>,
     status: Option<Value>,
 }
 
@@ -14,6 +15,7 @@ impl Pull {
     pub fn for_test(status: Value) -> Self {
         Self {
             job: None,
+            source: None,
             status: Some(status),
         }
     }
@@ -25,6 +27,7 @@ impl Pull {
         if self.active() {
             return Err(ViewError::Stale);
         }
+        self.source = Some(peer.into());
         let body = json!({"requestId":handle});
         let state = match host::device_send(peer, PULL, &body.to_string()) {
             Outcome::Ok(_) => {
@@ -64,17 +67,28 @@ impl Pull {
         self.status = Some(status);
     }
 
+    pub fn is_from_other(&self, peer: &str) -> bool {
+        self.source.as_ref().is_some_and(|id| id != peer)
+    }
+
+    pub fn progress(&self) -> Option<u64> {
+        let status = self.status.as_ref()?;
+        crate::files::percent(status, "received")
+    }
+
+    pub fn clear_result(&mut self) {
+        if !self.active() {
+            self.source = None;
+            self.status = None;
+        }
+    }
+
     pub fn message(&self, en: bool) -> Option<String> {
         let t = |zh, english| if en { english } else { zh };
         let status = self.status.as_ref()?;
         let text = match status["state"].as_str() {
             Some("waiting") => t("等待电脑响应…", "Waiting for computer…"),
-            Some("transferring") => {
-                let received = status["received"].as_u64().unwrap_or(0);
-                let total = status["total"].as_u64().unwrap_or(1).max(1);
-                let percent = received.min(total).saturating_mul(100) / total;
-                return Some(format!("{} {percent}%", t("正在接收", "Receiving")));
-            }
+            Some("transferring") => t("正在接收", "Receiving"),
             Some("verifying") => t("正在校验文件…", "Verifying file…"),
             Some("completed") => t("获取完成，已保存到收件箱", "Saved to your inbox"),
             Some("cancelling") => t("正在取消…", "Cancelling…"),

@@ -1,11 +1,16 @@
+mod desktop;
+mod devices;
+mod interaction;
 mod messages;
+mod mobile;
+#[cfg(test)]
+mod tests;
 
-use crate::exchange::{Exchange, Kind, SELECTION, Status, WRITE};
+use crate::exchange::{Exchange, Kind};
 use synra_plugin_sdk::{
-    DeviceTarget,
-    devices::{DesktopPicker, RosterError},
+    devices::DesktopPicker,
     host,
-    views::{Interaction, ViewEffect, ViewError, ViewInput, ViewNode as Node, ViewTree},
+    views::{ViewNode as Node, ViewTree},
 };
 
 #[derive(Default)]
@@ -17,20 +22,10 @@ pub struct Page {
     revision: u64,
     devices: DesktopPicker,
     choose: bool,
+    switching: bool,
+    last_text: Option<Kind>,
     pub(crate) pull: crate::pull::Pull,
     pub(crate) files: crate::files::Files,
-}
-
-fn label(peer: &DeviceTarget) -> String {
-    let name: String = peer.name.chars()
-        .filter(|c| !c.is_control() && !matches!(c, '\u{061c}' | '\u{200e}' | '\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2066}'..='\u{2069}'))
-        .take(24)
-        .collect();
-    if name.trim().is_empty() {
-        peer.id.chars().take(8).collect()
-    } else {
-        name
-    }
 }
 
 impl Page {
@@ -47,229 +42,43 @@ impl Page {
         if self.en { en } else { zh }
     }
 
-    pub fn update(&mut self, peers: Result<Vec<DeviceTarget>, RosterError>) {
-        let refresh = self.devices.refresh(peers);
-        if refresh.retired() {
-            self.exchange = Exchange::default();
-            if self.devices.error().is_none() {
-                self.exchange.status = Some(Status::Offline);
-            }
-            self.choose = true;
-        }
-        if !self.choose
-            && self.devices.online().is_none()
-            && !self.devices.can_turn(true)
-            && self.devices.visible().len() == 1
-        {
-            let _ = self.devices.select(0);
-        }
-    }
-
     pub fn tree(&mut self) -> ViewTree {
-        let mut nodes = if self.mobile {
+        if self.mobile {
             self.update(host::device_list().map_err(Into::into));
             self.pull.refresh();
             self.exchange.expire(host::env_monotonic_ms());
-            self.controls()
+            self.mobile_tree()
         } else {
-            let status = if !host::env_can(SELECTION) || !host::env_can(WRITE) {
-                self.t(
-                    "部分功能不可用，请检查剪切板和选区权限。",
-                    "Check clipboard and selection permissions.",
-                )
-            } else if !host::env_can("platform:paste-clipboard") {
-                self.t(
-                    "自动粘贴已关闭，收到文字后请手动粘贴。",
-                    "Auto-paste is off. Paste received text manually.",
-                )
-            } else if !host::env_can("platform:share-selection") {
-                self.t(
-                    "手机复制选中文字时，需要在电脑上确认。",
-                    "Approve selection requests on this computer.",
-                )
-            } else {
-                self.t(
-                    "在电脑上选中文字或一个文件，或点进输入框接收手机文字。",
-                    "Select text or a file, or focus a text field to paste.",
-                )
-            };
-            vec![Node::text(2, status)]
-        };
-        if let Some(text) = self.pull.message(self.en) {
-            nodes.push(Node::text(30, text));
+            self.desktop_tree(host::env_can)
         }
-        if let Some(status) = self.exchange.status {
-            nodes.push(Node::text(4, self.message(status)));
-        }
-        nodes.push(Node::column(
-            1,
-            nodes.iter().map(|n| n.id).collect::<Vec<_>>(),
-        ));
-        ViewTree { root: 1, nodes }
+    }
+}
+
+/// Keep nesting explicit while preserving the stable IDs used for dispatch.
+#[derive(Default)]
+struct Layout {
+    nodes: Vec<Node>,
+    children: Vec<u32>,
+}
+
+impl Layout {
+    fn push(&mut self, node: Node) {
+        self.children.push(node.id);
+        self.nodes.push(node);
     }
 
-    pub fn controls(&mut self) -> Vec<Node> {
-        let busy = self.exchange.pending.is_some();
-        let mut nodes = Vec::new();
-        if let Some(peer) = self.devices.online() {
-            let many = self.devices.visible().len() > 1
-                || self.devices.can_turn(true)
-                || self.devices.can_turn(false);
-            if many {
-                nodes.push(Node::button(
-                    5,
-                    format!(
-                        "{} · {}",
-                        label(peer),
-                        self.t("切换电脑", "Change computer")
-                    ),
-                    "change",
-                    !busy && !self.pull.active(),
-                ));
-            } else {
-                nodes.push(Node::status(2, label(peer)));
-            }
-            nodes.push(Node::button(
-                20,
-                self.t("复制电脑选中", "Copy from computer"),
-                "copy",
-                !busy,
-            ));
-            nodes.push(Node::button(
-                21,
-                self.t("发送复制内容", "Send clipboard text"),
-                "send",
-                !busy,
-            ));
-            if !busy && !self.pull.active() {
-                nodes.push(Node::request_file(
-                    22,
-                    self.t("获取电脑选中文件", "Get selected file"),
-                    &peer.id,
-                    "pull",
-                ));
-            }
-            self.files.controls(&mut nodes, &peer.id, self.en, busy);
-        } else if let Some(error) = self.devices.error() {
-            nodes.push(Node::text(
-                2,
-                match error {
-                    RosterError::Unavailable => self.t(
-                        "暂时无法读取设备，请刷新",
-                        "Devices unavailable. Refresh to retry.",
-                    ),
-                    RosterError::Denied => self.t("请检查设备权限", "Check device permissions"),
-                },
-            ));
-            if error == RosterError::Unavailable {
-                nodes.push(Node::button(
-                    29,
-                    self.t("刷新设备", "Refresh devices"),
-                    "retryDevices",
-                    true,
-                ));
-            }
-        } else if self.devices.is_empty() {
-            nodes.push(Node::text(
-                2,
-                self.t("请先配对电脑", "Pair a computer first"),
-            ));
-        } else {
-            nodes.push(Node::text(2, self.t("选择电脑", "Choose a computer")));
-            for (index, peer) in self.devices.visible().iter().enumerate() {
-                let state = if peer.online {
-                    ""
-                } else {
-                    self.t(" · 离线", " · Offline")
-                };
-                let suffix = peer.id.get(28..).unwrap_or_default();
-                nodes.push(Node::button(
-                    10 + index as u32,
-                    format!("{} · {suffix}{state}", label(peer)),
-                    "select",
-                    peer.online,
-                ));
-            }
-            if self.devices.can_turn(false) {
-                nodes.push(Node::button(16, self.t("上一页", "Previous"), "prev", true));
-            }
-            if self.devices.can_turn(true) {
-                nodes.push(Node::button(17, self.t("下一页", "Next"), "next", true));
-            }
-        }
-        if self.pull.active() {
-            nodes.push(Node::button(
-                31,
-                self.t("取消获取", "Cancel request"),
-                "cancelPull",
-                true,
-            ));
-        }
-        nodes
+    fn group(&mut self, id: u32, build: impl FnOnce(&mut Layout)) {
+        let mut inner = Self::default();
+        build(&mut inner);
+        self.nodes.extend(inner.nodes);
+        self.push(Node::column(id, inner.children));
     }
 
-    pub fn interact(&mut self, event: Interaction) -> Result<ViewEffect, ViewError> {
-        if event.id != self.id || event.request <= self.revision {
-            return Err(ViewError::Stale);
+    fn finish(mut self) -> ViewTree {
+        self.nodes.push(Node::column(1, self.children));
+        ViewTree {
+            root: 1,
+            nodes: self.nodes,
         }
-        if self.mobile
-            && (event.node, event.binding.as_str()) == (31, "cancelPull")
-            && matches!(event.input, ViewInput::Press)
-        {
-            self.revision = event.request;
-            self.pull.cancel()?;
-            return Ok(ViewEffect::Refresh);
-        }
-        if self.mobile
-            && self.devices.error() == Some(RosterError::Unavailable)
-            && (event.node, event.binding.as_str()) == (29, "retryDevices")
-            && matches!(event.input, ViewInput::Press)
-        {
-            self.revision = event.request;
-            return Ok(ViewEffect::Refresh);
-        }
-        if !self.mobile || self.exchange.pending.is_some() {
-            return Err(ViewError::Rejected);
-        }
-        self.revision = event.request;
-        self.exchange.status = None;
-        if let (22, "pull", ViewInput::Attachment(handle)) =
-            (event.node, event.binding.as_str(), &event.input)
-        {
-            let peer = self.devices.online().ok_or(ViewError::Stale)?;
-            self.pull.start(handle, &peer.id)?;
-            return Ok(ViewEffect::Refresh);
-        }
-        if let (23, "pickFile", ViewInput::Attachment(handle)) =
-            (event.node, event.binding.as_str(), &event.input)
-        {
-            let peer = self.devices.online().ok_or(ViewError::Stale)?;
-            self.files.send(handle, &peer.id)?;
-            return Ok(ViewEffect::Refresh);
-        }
-        if !matches!(event.input, ViewInput::Press) {
-            return Err(ViewError::Rejected);
-        }
-        match (event.node, event.binding.as_str(), self.devices.online()) {
-            (10..=15, "select", None) => {
-                self.devices.select((event.node - 10) as usize)?;
-            }
-            (16, "prev", None) => self.devices.turn(false)?,
-            (17, "next", None) => self.devices.turn(true)?,
-            (5, "change", Some(_)) => {
-                self.devices.deselect();
-                self.choose = true;
-            }
-            (20, "copy", Some(peer)) => self.exchange.start(&peer.id, Kind::Copy),
-            (25, "cancelFile", Some(peer)) => self.files.cancel(&peer.id)?,
-            (27, "refreshFile", Some(_)) => {}
-            (28, "forgetFile", Some(_)) => self.files.forget()?,
-            (21, "send", Some(peer)) => self.exchange.start(&peer.id, Kind::Send),
-            _ => return Err(ViewError::Rejected),
-        }
-        Ok(match &self.exchange.pending {
-            Some(req) => ViewEffect::RefreshSchedule(vec![req.until, req.until + 34_000]),
-            None => ViewEffect::Refresh,
-        })
     }
 }

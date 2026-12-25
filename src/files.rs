@@ -9,7 +9,7 @@ use synra_plugin_sdk::{
 #[derive(Default)]
 pub struct Files {
     job: Option<(String, TransferId)>,
-    failed: bool,
+    result: Option<(String, &'static str)>,
 }
 
 impl Files {
@@ -17,10 +17,10 @@ impl Files {
         if self.job.is_some() {
             return Err(ViewError::Stale);
         }
-        self.failed = false;
+        self.result = None;
         match transfers::send(handle) {
             Ok(id) => self.job = Some((peer.into(), id)),
-            Err(_) => self.failed = true,
+            Err(_) => self.result = Some((peer.into(), "notSent")),
         }
         Ok(())
     }
@@ -42,13 +42,7 @@ impl Files {
             Outcome::Ok(raw) => serde_json::from_str::<Value>(&raw).ok(),
             Outcome::Err(_) => None,
         });
-        self.render(
-            nodes,
-            peer,
-            en,
-            busy,
-            status.as_ref().and_then(|s| s["state"].as_str()),
-        );
+        self.render(nodes, peer, en, busy, status.as_ref());
     }
 
     pub fn forget(&mut self) -> Result<(), ViewError> {
@@ -61,125 +55,123 @@ impl Files {
         peer: &str,
         en: bool,
         busy: bool,
-        state: Option<&str>,
+        status: Option<&Value>,
     ) {
         let t = |zh, english| if en { english } else { zh };
-        if let Some((target, _)) = &self.job {
-            let terminal = matches!(
-                state,
-                Some("completed" | "cancelled" | "failed" | "unconfirmed")
-            );
-            let unknown =
-                !terminal && !matches!(state, Some("queued" | "transferring" | "cancelling"));
-            if target == peer {
-                let message = match state {
-                    Some("completed") => t("文件已送达", "File delivered"),
-                    Some("cancelled") => t("文件发送已取消", "Transfer cancelled"),
-                    Some("failed") => t("文件发送失败", "Transfer failed"),
-                    Some("cancelling") => t("正在取消…", "Cancelling…"),
-                    Some("queued" | "transferring") => {
-                        t("发送中，请在电脑接收", "Accept on your computer")
-                    }
-                    Some("unconfirmed") => {
-                        t("未确认送达，请检查收件箱", "Check the recipient’s inbox")
-                    }
+        let state = status
+            .and_then(|s| s["state"].as_str())
+            .unwrap_or("unknown");
+        let terminal = match state {
+            "completed" => Some("completed"),
+            "cancelled" => Some("cancelled"),
+            "failed" => Some("failed"),
+            "unconfirmed" => Some("unconfirmed"),
+            _ => None,
+        };
+        if let Some(end) = terminal
+            && let Some((owner, _)) = self.job.take()
+        {
+            self.result = Some((owner, end));
+        }
+        if self.job.is_none() && !busy {
+            nodes.push(Node::select_file(23, peer, "pickFile"));
+        } else {
+            nodes.push(Node::text(56, t("选择并发送文件", "Select and send file")));
+        }
+        let Some((owner, _)) = &self.job else {
+            if let Some((_, end)) = self.result.as_ref().filter(|(owner, _)| owner == peer) {
+                let label = match *end {
+                    "completed" => t("文件已送达", "File delivered"),
+                    "cancelled" => t("已取消发送", "Transfer cancelled"),
+                    "unconfirmed" => t(
+                        "未确认送达，请检查对方收件箱",
+                        "Check the recipient’s inbox",
+                    ),
+                    "notSent" => t(
+                        "文件未发送，请检查连接和权限",
+                        "Check your connection and permissions",
+                    ),
                     _ => t(
-                        "暂时无法读取进度，文件可能仍在发送",
-                        "Progress unavailable. Transfer may still be running.",
+                        "文件发送失败，请检查连接后重试",
+                        "Transfer failed. Check the connection.",
                     ),
                 };
-                nodes.push(Node::status(24, message));
-                if unknown {
-                    nodes.push(Node::button(
-                        27,
-                        t("刷新进度", "Refresh progress"),
-                        "refreshFile",
-                        !busy,
-                    ));
-                }
-                if !terminal && state != Some("cancelling") {
-                    nodes.push(Node::button(
-                        25,
-                        t("取消发送", "Cancel transfer"),
-                        "cancelFile",
-                        !busy,
-                    ));
-                }
-            } else if !terminal {
-                nodes.push(Node::status(
-                    24,
+                nodes.push(Node::status(24, label));
+            } else {
+                nodes.push(Node::text(
+                    57,
                     t(
-                        "请切换回原电脑查看文件发送状态",
-                        "Return to the original computer to check transfer status",
+                        "选择一个文件，确认后发送",
+                        "Choose a file and confirm to send",
                     ),
                 ));
             }
+            return;
+        };
+        let same = owner == peer;
+        let unknown = !matches!(state, "queued" | "transferring" | "cancelling");
+        let progress = status
+            .and_then(|s| percent(s, "acknowledged"))
+            .filter(|&p| p > 0);
+        let message = if !same {
+            t(
+                "请切换回原电脑查看文件发送状态",
+                "Switch back to the original computer to check progress",
+            )
+        } else if unknown {
+            t(
+                "暂时无法读取进度，文件可能仍在发送",
+                "Progress unavailable. Transfer may still be running.",
+            )
+        } else if state == "cancelling" {
+            t("正在取消…", "Cancelling…")
+        } else if status.is_some_and(|s| s["acknowledged"].as_u64().is_some_and(|n| n > 0)) {
+            t("正在发送", "Sending")
+        } else {
+            t("发送中，请在电脑上接收", "Accept on your computer")
+        };
+        nodes.push(Node::status(24, message));
+        if same {
+            if let Some(p) = progress {
+                nodes.push(Node::status(49, format!("{p}%")));
+            }
             if unknown {
-                // This only drops the local ID. Cancellation remains bound to the original peer.
                 nodes.push(Node::button(
-                    28,
-                    t("停止跟踪（不取消发送）", "Stop tracking without cancelling"),
-                    "forgetFile",
+                    27,
+                    t("刷新进度", "Refresh progress"),
+                    "refreshFile",
                     !busy,
                 ));
             }
-            if !terminal {
-                return;
+            if state != "cancelling" {
+                nodes.push(Node::button(
+                    25,
+                    t("取消发送", "Cancel transfer"),
+                    "cancelFile",
+                    !busy,
+                ));
             }
-            self.job = None;
         }
-        if self.failed {
-            nodes.push(Node::status(
-                26,
-                t(
-                    "文件未发送，请检查连接和权限",
-                    "Check the connection and permissions",
-                ),
+        if unknown {
+            // This drops only the local ID. Cancellation stays bound to the original peer.
+            nodes.push(Node::button(
+                28,
+                t("停止跟踪（不取消发送）", "Stop tracking without cancelling"),
+                "forgetFile",
+                !busy,
             ));
         }
-        if !busy {
-            nodes.push(Node::select_file(23, peer, "pickFile"));
-        }
     }
+}
+
+pub(crate) fn percent(status: &Value, key: &str) -> Option<u64> {
+    if status["state"] != "transferring" {
+        return None;
+    }
+    let total = status["total"].as_u64().filter(|&n| n > 0)?;
+    let done = status[key].as_u64()?.min(total);
+    Some(done.saturating_mul(100) / total)
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn lost_peer_can_be_forgotten_but_another_peer_cannot_cancel_its_job() {
-        let mut files = Files {
-            job: Some(("lost".into(), TransferId::from_saved("job".into()))),
-            failed: false,
-        };
-        let mut nodes = Vec::new();
-        files.render(&mut nodes, "desk", false, false, None);
-        assert!(nodes.iter().any(|n| n.id == 28));
-        assert!(files.cancel("desk").is_err());
-        assert!(files.forget().is_ok());
-        assert!(files.job.is_none());
-    }
-
-    #[test]
-    fn unavailable_progress_retains_the_original_job_until_a_terminal_update() {
-        for end in ["completed", "failed", "cancelled", "unconfirmed"] {
-            let mut files = Files {
-                job: Some(("desk".into(), TransferId::from_saved("job".into()))),
-                failed: false,
-            };
-            for status in [None, Some("newPhase"), Some("transferring")] {
-                let mut nodes = Vec::new();
-                files.render(&mut nodes, "desk", false, false, status);
-                assert!(nodes.iter().any(|n| n.id == 25));
-                assert!(!nodes.iter().any(|n| n.id == 23));
-                assert!(files.cancel("other").is_err());
-                assert_eq!(files.job.as_ref().map(|j| j.1.as_str()), Some("job"));
-            }
-            let mut nodes = Vec::new();
-            files.render(&mut nodes, "desk", false, false, Some(end));
-            assert!(files.job.is_none());
-            assert!(nodes.iter().any(|n| n.id == 23));
-        }
-    }
-}
+mod tests;

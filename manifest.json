@@ -23,14 +23,24 @@
   "runtime": {
     "headless": {
       "artifact": "plugin.wasm",
-      "stateful": true
+      "stateful": true,
+      "hints": [
+        "view.v1.section:40,41,42,80,81",
+        "view.v1.device:43,60,61,62,63,64,65",
+        "view.v1.copy:44",
+        "view.v1.paste:45",
+        "view.v1.download:46",
+        "view.v1.upload:47",
+        "view.v1.feedback:4,24,30",
+        "view.v1.progress:48,49"
+      ]
     },
     "view": {
       "protocol": 1,
       "entry": "synra",
       "components": { "desktop": [], "mobile": ["selectFile", "requestFile"] },
       "bindings": [
-        "select", "retryDevices",
+        "select", "retryDevices", "cancelChange",
         "prev",
         "next",
         "change",
